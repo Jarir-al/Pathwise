@@ -217,7 +217,7 @@ export function CourseDetailsDrawer({
   const router = useRouter();
 
   const [exams, setExams] = useState<ExamMilestone[]>(
-    course.exams?.length ? course.exams : DEFAULT_EXAM_MILESTONES
+    course.exams ?? DEFAULT_EXAM_MILESTONES
   );
   const [filterTab, setFilterTab] = useState<"all" | "Exam" | "Project">("all");
 
@@ -244,7 +244,7 @@ export function CourseDetailsDrawer({
   const [addedStudyExamId, setAddedStudyExamId] = useState<string | null>(null);
 
   useEffect(() => {
-    setExams(course.exams?.length ? course.exams : DEFAULT_EXAM_MILESTONES);
+    setExams(course.exams ?? DEFAULT_EXAM_MILESTONES);
     setIsDirty(false);
     setSaveStatus("idle");
     setSaveError(null);

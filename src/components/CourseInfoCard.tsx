@@ -83,7 +83,7 @@ export default function CourseInfoCard({
       gradeScale && gradeScale.length > 0
         ? gradeScale
         : STANDARD_10_POINT_SCALE,
-    exams: exams && exams.length > 0 ? exams : DEFAULT_EXAM_MILESTONES,
+    exams: exams ?? DEFAULT_EXAM_MILESTONES,
   });
 
   useEffect(() => {
@@ -100,7 +100,7 @@ export default function CourseInfoCard({
         categories && categories.length > 0 ? categories : prev.categories,
       gradeScale:
         gradeScale && gradeScale.length > 0 ? gradeScale : prev.gradeScale,
-      exams: exams && exams.length > 0 ? exams : prev.exams,
+      exams: exams ?? prev.exams,
     }));
   }, [
     resolvedCourseId,

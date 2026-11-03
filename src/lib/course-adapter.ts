@@ -9,11 +9,11 @@ import {
 
 function formatDueDate(dueDate: Date | string | null | undefined): string {
   if (!dueDate) {
-    return new Date().toISOString().split('T')[0];
+    return '';
   }
   const d = dueDate instanceof Date ? dueDate : new Date(dueDate);
   return Number.isNaN(d.getTime())
-    ? new Date().toISOString().split('T')[0]
+    ? ''
     : d.toISOString().split('T')[0];
 }
 
@@ -55,7 +55,7 @@ export function mapPrismaCourseToDrawer(
     name: del.title, // <-- uses 'name', not 'title'
     date: formatDueDate(del.dueDate), // matching expected date format (YYYY-MM-DD)
     weightPercent: del.pointsPossible ?? undefined,
-    kind: 'Exam',
+    kind: /project|lab|deliverable|simulator/i.test(del.title) ? 'Project' : 'Exam',
   }));
 
   // Map database GradeCategories to Drawer GradeCategories
@@ -76,7 +76,7 @@ export function mapPrismaCourseToDrawer(
     title,
     categories,
     gradeScale: STANDARD_10_POINT_SCALE,
-    exams,
+    exams: (course as CourseWithDetails & { savedSchedule?: ExamMilestone[] }).savedSchedule ?? exams,
     professor: course.instructor ?? undefined,
     professorEmail: course.instructorEmail ?? undefined,
     credits: 3,

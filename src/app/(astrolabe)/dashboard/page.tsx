@@ -1,5 +1,5 @@
 import React from 'react';
-import ExamCard from "@/components/ExamCard";
+import UpcomingExams from "@/components/UpcomingExams";
 
 export default function WelcomeDashboard() {
   return (
@@ -57,9 +57,7 @@ export default function WelcomeDashboard() {
 
         {/* Upcoming Exams - Large Square Card */}
         <div className="flex flex-wrap md:flex-nowrap gap-6 w-full items-start py-10 md:col-span-3">
-          <ExamCard subject="Organic Chemistry" date="April 15" testType="Midterm" />
-          <ExamCard subject="Differential Calculus" date="April 19" testType="Midterm" />
-          <ExamCard subject="Physics Mechanics" date="April 23" testType="Final" />
+          <UpcomingExams />
         </div>
 
         {/* Networking Score - Wide Card */}

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import CourseCard from "@/components/CourseInfoCard";
 import { CourseDetailsDrawer } from "@/components/CourseDetailsDrawer";
+import { SAMPLE_PRISMA_COURSE } from "@/lib/sample-course";
+import type { CourseDetailPayload } from "@/components/CourseDetailsDrawer";
 import { mapPrismaCourseToDrawer } from "@/lib/course-adapter";
 import type { CourseWithDetails } from "@/actions/courses";
 import type { ExamMilestone } from "@/components/CourseDetailsDrawer";
@@ -28,116 +30,6 @@ interface StudyPlanEntry extends ExamMilestone {
   addedAt?: string;
 }
 
-const SAMPLE_PRISMA_COURSE: CourseWithDetails = {
-  id: "cs-3410",
-  name: "Computer Architecture",
-  code: "CS 3410",
-  term: "Fall 2026",
-  instructor: "Dr. Elena Vance",
-  instructorEmail: "evance@university.edu",
-  officeHours: "MW 2:00 PM - 4:00 PM",
-  syllabusUrl: null,
-  rawExtractedJson: null,
-  userId: "user-default",
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  gradeCategories: [
-    {
-      id: "cat-exams",
-      courseId: "cs-3410",
-      name: "Exams",
-      weight: 45,
-      dropLowest: 0,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    {
-      id: "cat-hw",
-      courseId: "cs-3410",
-      name: "Homework",
-      weight: 25,
-      dropLowest: 1,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    {
-      id: "cat-proj",
-      courseId: "cs-3410",
-      name: "Final Project",
-      weight: 20,
-      dropLowest: 0,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    {
-      id: "cat-part",
-      courseId: "cs-3410",
-      name: "Participation",
-      weight: 10,
-      dropLowest: 0,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  ],
-  deliverables: [
-    {
-      id: "del-1",
-      courseId: "cs-3410",
-      categoryId: "cat-exams",
-      title: "Midterm Exam I: Pipelining & ISA",
-      description: null,
-      dueDate: new Date("2026-10-24T00:00:00.000Z"),
-      pointsPossible: 20,
-      pointsEarned: null,
-      isCompleted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      category: null,
-    },
-    {
-      id: "del-2",
-      courseId: "cs-3410",
-      categoryId: "cat-proj",
-      title: "Cache Simulator Architecture Project",
-      description: null,
-      dueDate: new Date("2026-11-08T00:00:00.000Z"),
-      pointsPossible: 10,
-      pointsEarned: null,
-      isCompleted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      category: null,
-    },
-    {
-      id: "del-3",
-      courseId: "cs-3410",
-      categoryId: "cat-exams",
-      title: "Midterm Exam II: Memory Hierarchy",
-      description: null,
-      dueDate: new Date("2026-11-19T00:00:00.000Z"),
-      pointsPossible: 25,
-      pointsEarned: null,
-      isCompleted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      category: null,
-    },
-    {
-      id: "del-4",
-      courseId: "cs-3410",
-      categoryId: "cat-exams",
-      title: "Final Exam: Out-of-Order Execution",
-      description: null,
-      dueDate: new Date("2026-12-11T00:00:00.000Z"),
-      pointsPossible: 20,
-      pointsEarned: null,
-      isCompleted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      category: null,
-    },
-  ],
-};
 
 export default function CoursesPage({
   courses: initialCourses,
@@ -178,9 +70,12 @@ export default function CoursesPage({
     email: "",
   });
 
-  const handleOpenCourse = (course: CourseWithDetails) => {
-    setSelectedCourse(course);
-    setIsDrawerOpen(true);
+  const handleSaveSchedule = (updated: CourseDetailPayload) => {
+    const apply = (course: CourseWithDetails) => course.id === updated.courseId
+      ? { ...course, savedSchedule: updated.exams }
+      : course;
+    setCoursesList((previous) => previous.map(apply));
+    setSelectedCourse((previous) => previous ? apply(previous) : null);
   };
 
   useEffect(() => {
@@ -188,9 +83,9 @@ export default function CoursesPage({
     if (savedCourses) {
       try {
         const parsed = JSON.parse(savedCourses);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setCoursesList(parsed);
-          setSelectedCourse(parsed[0]);
+          setSelectedCourse(parsed[0] ?? null);
         }
       } catch {
         // Ignore parse error
@@ -212,8 +107,9 @@ export default function CoursesPage({
   }, []);
 
   useEffect(() => {
-    if (hasHydrated && coursesList.length > 0) {
+    if (hasHydrated) {
       localStorage.setItem("my-courses-prisma", JSON.stringify(coursesList));
+      window.dispatchEvent(new Event("astrolabe:courses-updated"));
     }
   }, [coursesList, hasHydrated]);
 
@@ -743,7 +639,6 @@ export default function CoursesPage({
               return (
                 <div
                   key={course.id}
-                  onClick={() => handleOpenCourse(course)}
                   className="cursor-pointer"
                 >
                   <CourseCard
@@ -756,6 +651,7 @@ export default function CoursesPage({
                     professorEmail={mapped.professorEmail}
                     credits={mapped.credits}
                     currentGrade={mapped.currentGrade ?? 94}
+                    onUpdateCourse={handleSaveSchedule}
                     onDeleteCourse={() => deleteCourse(course.id)}
                   />
                 </div>
@@ -793,6 +689,7 @@ export default function CoursesPage({
         open={isDrawerOpen}
         onOpenChange={setIsDrawerOpen}
         course={mapPrismaCourseToDrawer(selectedCourse)}
+        onSave={handleSaveSchedule}
       />
 
       {/* 4. Study Plan Section */}

@@ -1,13 +1,11 @@
-import React from 'react';
-
-import { 
-  LayoutDashboard, 
-  GraduationCap, 
-  FolderCode, 
-  Users, 
-  Settings 
-} from "lucide-react"
-
+import React from "react";
+import {
+  LayoutDashboard,
+  GraduationCap,
+  FolderCode,
+  Users,
+  Settings,
+} from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,7 +15,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-} from "@/components/ui/sidebar"
+} from "@/components/ui/sidebar";
 
 const items = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
@@ -25,14 +23,14 @@ const items = [
   { title: "Projects", url: "/projects", icon: FolderCode },
   { title: "Networking", url: "/networking", icon: Users },
   { title: "Settings", url: "/settings", icon: Settings },
-]
+];
 
 export function NavSidebar() {
   return (
     <Sidebar variant="floating" collapsible="icon">
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="text-amber-600 dark:text-amber-500 font-bold px-2 py-4 tracking-wider">
+          <SidebarGroupLabel className="text-foreground font-bold px-2 py-4">
             ASTROLABE
           </SidebarGroupLabel>
           <SidebarGroupContent>
@@ -52,5 +50,5 @@ export function NavSidebar() {
         </SidebarGroup>
       </SidebarContent>
     </Sidebar>
-  )
+  );
 }

@@ -11,70 +11,47 @@ export default function SettingsPage() {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
   return (
-    <div className="max-w-4xl mx-auto p-8 space-y-8">
+    <div className="max-w-4xl mx-auto p-6 space-y-6">
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight text-foreground">Settings</h1>
-        <p className="text-sm text-muted-foreground mt-1">
+        <h1 className="text-3xl text-foreground">Settings</h1>
+        <p className="text-xs text-muted-foreground mt-1">
           Manage your application preferences and appearance.
         </p>
       </div>
 
-      <div className="rounded-xl border border-border bg-card text-card-foreground p-6 shadow-sm space-y-6">
+      <div className="rounded-lg border border-border bg-card text-card-foreground p-6 space-y-4">
         <div>
-          <h2 className="text-lg font-bold text-foreground">Appearance</h2>
+          <h2 className="text-lg text-foreground">Appearance</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Select your preferred interface theme.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() => setTheme("light")}
-            className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-all cursor-pointer ${
-              mounted && theme === "light"
-                ? "border-primary bg-primary/10 text-foreground ring-2 ring-primary/20"
-                : "border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Sun className="h-5 w-5 text-amber-500" />
-            <div>
-              <p className="text-sm font-semibold text-foreground">Light</p>
-              <p className="text-xs text-muted-foreground">Crisp, clean theme</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme("dark")}
-            className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-all cursor-pointer ${
-              mounted && theme === "dark"
-                ? "border-primary bg-primary/10 text-foreground ring-2 ring-primary/20"
-                : "border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Moon className="h-5 w-5 text-blue-400" />
-            <div>
-              <p className="text-sm font-semibold text-foreground">Dark</p>
-              <p className="text-xs text-muted-foreground">Low-light space aesthetic</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme("system")}
-            className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-all cursor-pointer ${
-              mounted && theme === "system"
-                ? "border-primary bg-primary/10 text-foreground ring-2 ring-primary/20"
-                : "border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Laptop className="h-5 w-5 text-purple-400" />
-            <div>
-              <p className="text-sm font-semibold text-foreground">System</p>
-              <p className="text-xs text-muted-foreground">Syncs with OS settings</p>
-            </div>
-          </button>
+          {(
+            [
+              { id: "light", label: "Light", desc: "Crisp, clean theme", Icon: Sun },
+              { id: "dark", label: "Dark", desc: "Low-light theme", Icon: Moon },
+              { id: "system", label: "System", desc: "Syncs with OS settings", Icon: Laptop },
+            ] as const
+          ).map(({ id, label, desc, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTheme(id)}
+              className={`flex items-center gap-3 rounded-lg border p-4 text-left cursor-pointer ${
+                mounted && theme === id
+                  ? "border-primary bg-muted text-foreground"
+                  : "border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-5 w-5 text-foreground" />
+              <div>
+                <p className="text-sm text-foreground">{label}</p>
+                <p className="text-xs text-muted-foreground">{desc}</p>
+              </div>
+            </button>
+          ))}
         </div>
       </div>
     </div>

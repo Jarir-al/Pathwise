@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
   X,
@@ -10,7 +10,6 @@ import {
   Plus,
   Trash2,
   FileText,
-  Sparkles,
   Mail,
   User,
   BookOpen,
@@ -19,35 +18,37 @@ import {
   Save,
   Loader2,
 } from "lucide-react";
-import type {
-  GradeCategory,
-  GradeScaleCutoff,
-  CourseDetailPayload,
-  CourseMetadataExtras,
-} from "./CourseDetailsDrawer";
 import {
+  type GradeCategory,
+  type GradeScaleCutoff,
+  type FullCourseData,
   STANDARD_10_POINT_SCALE,
   CUSTOM_COURSE_CURVE_SCALE,
   DEFAULT_CATEGORIES,
-} from "./CourseDetailsDrawer";
+  computeLetterGrade,
+} from "@/lib/course-types";
+import { useCoursePersistence } from "@/hooks/use-course-persistence";
 
 export interface CourseMetadataProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   mode?: "modal" | "inline";
-  course: CourseDetailPayload & CourseMetadataExtras;
-  onSave?: (updated: CourseDetailPayload & CourseMetadataExtras) => void;
+  course: FullCourseData;
+  onSave?: (updated: FullCourseData) => void;
   autoSave?: boolean;
 }
 
-const SEGMENT_COLORS = [
-  "bg-white",
-  "bg-[#D6CFC2]",
-  "bg-[#9E9689]",
-  "bg-[#6E675F]",
-  "bg-amber-200/80",
-  "bg-stone-500",
+const SEGMENT_SHADES = [
+  "bg-foreground",
+  "bg-foreground/75",
+  "bg-foreground/55",
+  "bg-foreground/35",
+  "bg-foreground/20",
+  "bg-muted-foreground",
 ];
+
+const fieldCls =
+  "w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-ring";
 
 export function CourseMetadata({
   open = false,
@@ -57,7 +58,7 @@ export function CourseMetadata({
   onSave,
   autoSave = true,
 }: CourseMetadataProps) {
-  // Course Identity & Instructor Metadata
+  const [prevCourseId, setPrevCourseId] = useState(course.courseId);
   const [title, setTitle] = useState(course.title || "Computer Architecture");
   const [professor, setProfessor] = useState(
     course.professor || "Dr. Elena Vance"
@@ -69,13 +70,9 @@ export function CourseMetadata({
   const [currentGrade, setCurrentGrade] = useState<number>(
     course.currentGrade ?? 94
   );
-
-  // Grade Distribution & Deliverable Weights
   const [categories, setCategories] = useState<GradeCategory[]>(
     course.categories?.length ? course.categories : DEFAULT_CATEGORIES
   );
-
-  // Letter Grade Scale Cutoffs
   const [gradeScale, setGradeScale] = useState<GradeScaleCutoff[]>(
     course.gradeScale?.length
       ? course.gradeScale
@@ -85,18 +82,79 @@ export function CourseMetadata({
     "standard"
   );
 
-  // Persistence & Syllabus Sync State
-  const [isDirty, setIsDirty] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<
-    "idle" | "saving" | "saved" | "error"
-  >("idle");
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSyncingPdf, setIsSyncingPdf] = useState(false);
   const [pdfSyncMessage, setPdfSyncMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync local state when course prop changes
-  useEffect(() => {
+  const totalWeight = useMemo(() => {
+    const raw = categories.reduce(
+      (sum, cat) => sum + (Number.isFinite(cat.weight) ? cat.weight : 0),
+      0
+    );
+    return Math.round(raw * 10) / 10;
+  }, [categories]);
+
+  const isWeightValid = totalWeight === 100;
+
+  const scaleConflictIndex = useMemo(() => {
+    for (let i = 0; i < gradeScale.length - 1; i++) {
+      if (gradeScale[i].minScore <= gradeScale[i + 1].minScore) return i;
+    }
+    return -1;
+  }, [gradeScale]);
+
+  const isScaleSorted = scaleConflictIndex === -1;
+
+  const buildPayload = useCallback(
+    (): FullCourseData => ({
+      courseId: String(course.courseId || "course-101"),
+      title,
+      categories,
+      gradeScale,
+      exams: course.exams ?? [],
+      professor,
+      professorEmail,
+      credits,
+      currentGrade,
+    }),
+    [
+      course.courseId,
+      course.exams,
+      title,
+      categories,
+      gradeScale,
+      professor,
+      professorEmail,
+      credits,
+      currentGrade,
+    ]
+  );
+
+  const validateBeforeSave = useCallback(
+    () =>
+      isScaleSorted
+        ? null
+        : "Fix grade cutoff order before saving (each cutoff must be strictly greater than the next).",
+    [isScaleSorted]
+  );
+
+  const {
+    isDirty,
+    setIsDirty,
+    saveStatus,
+    saveError,
+    persist,
+    resetPersistence,
+  } = useCoursePersistence({
+    buildPayload,
+    onSave,
+    autoSave,
+    canAutoSave: isScaleSorted,
+    validateBeforeSave,
+  });
+
+  if (course.courseId !== prevCourseId) {
+    setPrevCourseId(course.courseId);
     setTitle(course.title || "Computer Architecture");
     setProfessor(course.professor || "Dr. Elena Vance");
     setProfessorEmail(course.professorEmail || "evance@university.edu");
@@ -110,72 +168,40 @@ export function CourseMetadata({
         ? course.gradeScale
         : STANDARD_10_POINT_SCALE.map((c) => ({ ...c }))
     );
-    setIsDirty(false);
-    setSaveStatus("idle");
-    setSaveError(null);
-  }, [
-    course.courseId,
-    course.title,
-    course.professor,
-    course.professorEmail,
-    course.credits,
-    course.currentGrade,
-    course.categories,
-    course.gradeScale,
-  ]);
+    resetPersistence();
+  }
 
-  // ==========================================================================
-  // 1. Dynamic Weight Validator
-  // ==========================================================================
-  const totalWeight = useMemo(() => {
-    const raw = categories.reduce(
-      (sum, cat) => sum + (Number.isFinite(cat.weight) ? cat.weight : 0),
-      0
-    );
-    return Math.round(raw * 10) / 10;
-  }, [categories]);
-
-  const isWeightValid = totalWeight === 100;
+  const currentLetterGrade = useMemo(
+    () => computeLetterGrade(gradeScale, currentGrade),
+    [gradeScale, currentGrade]
+  );
 
   const handleAutoNormalizeWeights = () => {
     if (categories.length === 0) return;
     if (totalWeight <= 0) {
       const equal = Math.floor(100 / categories.length);
-      const next = categories.map((c, idx) => ({
-        ...c,
-        weight: idx === 0 ? 100 - equal * (categories.length - 1) : equal,
-      }));
-      setCategories(next);
+      setCategories(
+        categories.map((c, idx) => ({
+          ...c,
+          weight: idx === 0 ? 100 - equal * (categories.length - 1) : equal,
+        }))
+      );
       setIsDirty(true);
       return;
     }
-
     let running = 0;
-    const next = categories.map((c, idx) => {
-      if (idx === categories.length - 1) {
-        return { ...c, weight: Math.max(0, 100 - running) };
-      }
-      const normalized = Math.round((c.weight / totalWeight) * 100);
-      running += normalized;
-      return { ...c, weight: normalized };
-    });
-    setCategories(next);
+    setCategories(
+      categories.map((c, idx) => {
+        if (idx === categories.length - 1) {
+          return { ...c, weight: Math.max(0, 100 - running) };
+        }
+        const normalized = Math.round((c.weight / totalWeight) * 100);
+        running += normalized;
+        return { ...c, weight: normalized };
+      })
+    );
     setIsDirty(true);
   };
-
-  // ==========================================================================
-  // 2. Grade Scale Adjuster & Sorted Validation
-  // ==========================================================================
-  const scaleConflictIndex = useMemo(() => {
-    for (let i = 0; i < gradeScale.length - 1; i++) {
-      if (gradeScale[i].minScore <= gradeScale[i + 1].minScore) {
-        return i;
-      }
-    }
-    return -1;
-  }, [gradeScale]);
-
-  const isScaleSorted = scaleConflictIndex === -1;
 
   const enforceSortedScale = () => {
     const next = gradeScale.map((item) => ({ ...item }));
@@ -190,52 +216,40 @@ export function CourseMetadata({
 
   const updateCutoffScore = (index: number, rawValue: number) => {
     const clamped = Math.max(0, Math.min(100, rawValue));
-    const next = gradeScale.map((item, idx) =>
-      idx === index ? { ...item, minScore: clamped } : item
+    setGradeScale((prev) =>
+      prev.map((item, idx) =>
+        idx === index ? { ...item, minScore: clamped } : item
+      )
     );
-    setGradeScale(next);
     setScalePreset("curve");
     setIsDirty(true);
   };
 
   const handleCutoffBlur = (index: number) => {
-    const upperBound = index > 0 ? gradeScale[index - 1].minScore - 1 : 100;
-    const lowerBound =
-      index < gradeScale.length - 1
-        ? gradeScale[index + 1].minScore + 1
-        : 0;
-    const current = gradeScale[index].minScore;
-    if (current > upperBound || current < lowerBound) {
-      const safeVal = Math.max(lowerBound, Math.min(upperBound, current));
-      const next = gradeScale.map((item, idx) =>
-        idx === index ? { ...item, minScore: safeVal } : item
+    const upper = index > 0 ? gradeScale[index - 1].minScore - 1 : 100;
+    const lower =
+      index < gradeScale.length - 1 ? gradeScale[index + 1].minScore + 1 : 0;
+    const cur = gradeScale[index].minScore;
+    if (cur > upper || cur < lower) {
+      const safe = Math.max(lower, Math.min(upper, cur));
+      setGradeScale((prev) =>
+        prev.map((item, idx) =>
+          idx === index ? { ...item, minScore: safe } : item
+        )
       );
-      setGradeScale(next);
     }
   };
 
   const applyScalePreset = (preset: "standard" | "curve") => {
     setScalePreset(preset);
-    const next = (
+    const src =
       preset === "standard"
         ? STANDARD_10_POINT_SCALE
-        : CUSTOM_COURSE_CURVE_SCALE
-    ).map((c) => ({ ...c }));
-    setGradeScale(next);
+        : CUSTOM_COURSE_CURVE_SCALE;
+    setGradeScale(src.map((c) => ({ ...c })));
     setIsDirty(true);
   };
 
-  const currentLetterGrade = useMemo(() => {
-    const sorted = [...gradeScale].sort((a, b) => b.minScore - a.minScore);
-    for (const cutoff of sorted) {
-      if (currentGrade >= cutoff.minScore) return cutoff.letter;
-    }
-    return "F";
-  }, [gradeScale, currentGrade]);
-
-  // ==========================================================================
-  // 3. Category Helpers
-  // ==========================================================================
   const updateCategory = (
     id: string,
     field: keyof GradeCategory,
@@ -247,128 +261,9 @@ export function CourseMetadata({
     setIsDirty(true);
   };
 
-  const addCategory = () => {
-    const remaining = Math.max(0, Math.round(100 - totalWeight));
-    setCategories((prev) => [
-      ...prev,
-      {
-        id: `cat-${Date.now()}`,
-        name: "New Category",
-        weight: remaining,
-        dropLowest: 0,
-      },
-    ]);
-    setIsDirty(true);
-  };
-
-  const removeCategory = (id: string) => {
-    setCategories((prev) => prev.filter((c) => c.id !== id));
-    setIsDirty(true);
-  };
-
-  // ==========================================================================
-  // 4. Persistence (PATCH /api/courses/[id])
-  // ==========================================================================
-  const buildPayload = useCallback((): CourseDetailPayload &
-    CourseMetadataExtras => {
-    return {
-      courseId: String(course.courseId || "course-101"),
-      title,
-      categories,
-      gradeScale,
-      exams: course.exams || [],
-      professor,
-      professorEmail,
-      credits,
-      currentGrade,
-    };
-  }, [
-    course.courseId,
-    course.exams,
-    title,
-    categories,
-    gradeScale,
-    professor,
-    professorEmail,
-    credits,
-    currentGrade,
-  ]);
-
-  const persistMetadataChanges = useCallback(
-    async (payloadToSave?: CourseDetailPayload & CourseMetadataExtras) => {
-      const payload = payloadToSave ?? buildPayload();
-
-      if (!isScaleSorted) {
-        setSaveStatus("error");
-        setSaveError(
-          "Fix grade cutoff order before saving (each cutoff must be strictly greater than the next)."
-        );
-        return false;
-      }
-
-      setSaveStatus("saving");
-      setSaveError(null);
-
-      try {
-        const res = await fetch(
-          `/api/courses/${encodeURIComponent(payload.courseId)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              courseId: payload.courseId,
-              title: payload.title,
-              categories: payload.categories,
-              gradeScale: payload.gradeScale,
-              exams: payload.exams,
-            } satisfies CourseDetailPayload),
-          }
-        );
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || `Failed with status ${res.status}`);
-        }
-
-        onSave?.(payload);
-        setIsDirty(false);
-        setSaveStatus("saved");
-        return true;
-      } catch (err) {
-        onSave?.(payload);
-        setSaveStatus("error");
-        setSaveError(
-          err instanceof Error ? err.message : "Failed to save changes"
-        );
-        return false;
-      }
-    },
-    [buildPayload, isScaleSorted, onSave]
-  );
-
-  useEffect(() => {
-    if (!autoSave || !isDirty || !isScaleSorted) return;
-    const timer = setTimeout(() => {
-      void persistMetadataChanges();
-    }, 850);
-    return () => clearTimeout(timer);
-  }, [
-    autoSave,
-    isDirty,
-    isScaleSorted,
-    title,
-    categories,
-    gradeScale,
-    professor,
-    professorEmail,
-    credits,
-    currentGrade,
-    persistMetadataChanges,
-  ]);
-
   const handleSyllabusSync = async (file: File) => {
     setIsSyncingPdf(true);
-    setPdfSyncMessage("Extracting syllabus with Gemini AI...");
+    setPdfSyncMessage("Extracting syllabus...");
     try {
       const form = new FormData();
       form.append("file", file);
@@ -384,10 +279,15 @@ export function CourseMetadata({
       if (data.course) {
         if (data.course.name) setTitle(data.course.name);
         if (data.course.instructor) setProfessor(data.course.instructor);
-        if (data.course.instructorEmail) setProfessorEmail(data.course.instructorEmail);
-        if (Array.isArray(data.course.gradeCategories) && data.course.gradeCategories.length > 0) {
+        if (data.course.instructorEmail) {
+          setProfessorEmail(data.course.instructorEmail);
+        }
+        if (
+          Array.isArray(data.course.gradeCategories) &&
+          data.course.gradeCategories.length > 0
+        ) {
           setCategories(
-            data.course.gradeCategories.map((c: any) => ({
+            data.course.gradeCategories.map((c: GradeCategory) => ({
               id: c.id,
               name: c.name,
               weight: c.weight,
@@ -395,12 +295,16 @@ export function CourseMetadata({
             }))
           );
         }
-        if (Array.isArray(data.letterGradeScale) && data.letterGradeScale.length > 0) {
+        if (
+          Array.isArray(data.letterGradeScale) &&
+          data.letterGradeScale.length > 0
+        ) {
           setGradeScale(data.letterGradeScale);
         }
       }
-
-      setPdfSyncMessage(`Successfully extracted weights & grading policy from ${file.name}`);
+      setPdfSyncMessage(
+        `Extracted weights & grading policy from ${file.name}`
+      );
       setIsDirty(true);
     } catch (err) {
       setPdfSyncMessage(
@@ -412,44 +316,43 @@ export function CourseMetadata({
   };
 
   const metadataBody = (
-    <div className="flex flex-col bg-[#070708] text-white font-sans">
+    <div className="flex flex-col bg-card text-card-foreground">
       {/* Header */}
-      <div className="relative border-b border-white/10 px-6 pt-5 pb-5 bg-gradient-to-b from-white/[0.03] to-transparent">
+      <div className="relative border-b border-border px-6 py-5">
         {mode === "modal" && (
           <DialogPrimitive.Close
             aria-label="Close metadata settings"
-            className="absolute top-5 right-5 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-stone-400 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white outline-none"
+            className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>
         )}
 
-        <div className="mb-2 flex flex-wrap items-center gap-2 pr-10">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#D6CFC2]">
-            <SlidersHorizontal className="h-3 w-3 text-[#D6CFC2]" />
-            COURSE METADATA &amp; GRADING POLICY
+        <div className="mb-3 flex flex-wrap items-center gap-2 pr-10">
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <SlidersHorizontal className="h-3 w-3" />
+            Course Metadata &amp; Grading Policy
           </span>
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-black">
+          <span className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">
             {currentGrade}% · {currentLetterGrade}
           </span>
           {saveStatus === "saving" && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-stone-400">
+            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
               Saving...
             </span>
           )}
           {saveStatus === "saved" && !isDirty && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#D6CFC2]">
+            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
               <Check className="h-3 w-3" />
               Saved
             </span>
           )}
         </div>
 
-        {/* Editable Course Identity Fields */}
-        <div className="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <div className="sm:col-span-6">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
               Course Title
             </label>
             <input
@@ -459,15 +362,15 @@ export function CourseMetadata({
                 setTitle(e.target.value);
                 setIsDirty(true);
               }}
-              className="w-full rounded-lg border border-white/10 bg-black px-3 py-1.5 text-sm font-bold text-white outline-none focus:border-white/35"
+              className={`${fieldCls} font-semibold`}
             />
           </div>
           <div className="sm:col-span-3">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
               Credits
             </label>
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black px-3 py-1.5">
-              <BookOpen className="h-3.5 w-3.5 text-stone-500 shrink-0" />
+            <div className="flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5">
+              <BookOpen className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="number"
                 min={0}
@@ -477,12 +380,12 @@ export function CourseMetadata({
                   setCredits(Number(e.target.value) || 0);
                   setIsDirty(true);
                 }}
-                className="w-full bg-transparent text-sm font-semibold text-white outline-none"
+                className="w-full bg-transparent text-xs font-semibold text-foreground outline-none"
               />
             </div>
           </div>
           <div className="sm:col-span-3">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
               Current Standing (%)
             </label>
             <input
@@ -494,16 +397,16 @@ export function CourseMetadata({
                 setCurrentGrade(Number(e.target.value) || 0);
                 setIsDirty(true);
               }}
-              className="w-full rounded-lg border border-white/10 bg-black px-3 py-1.5 text-sm font-semibold text-white outline-none focus:border-white/35"
+              className={`${fieldCls} font-semibold`}
             />
           </div>
 
           <div className="sm:col-span-6">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
               Instructor Name
             </label>
-            <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black px-3 py-1.5">
-              <User className="h-3.5 w-3.5 text-stone-500 shrink-0" />
+            <div className="flex items-center gap-2 rounded-md border border-input bg-background px-2.5 py-1.5">
+              <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="text"
                 value={professor}
@@ -512,16 +415,16 @@ export function CourseMetadata({
                   setIsDirty(true);
                 }}
                 placeholder="Professor Name"
-                className="w-full bg-transparent text-xs text-stone-200 outline-none"
+                className="w-full bg-transparent text-xs text-foreground outline-none"
               />
             </div>
           </div>
           <div className="sm:col-span-6">
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
               Instructor Email
             </label>
-            <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black px-3 py-1.5">
-              <Mail className="h-3.5 w-3.5 text-stone-500 shrink-0" />
+            <div className="flex items-center gap-2 rounded-md border border-input bg-background px-2.5 py-1.5">
+              <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="email"
                 value={professorEmail}
@@ -530,45 +433,38 @@ export function CourseMetadata({
                   setIsDirty(true);
                 }}
                 placeholder="Professor Email"
-                className="w-full bg-transparent text-xs text-stone-200 outline-none"
+                className="w-full bg-transparent text-xs text-foreground outline-none"
               />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Body: Grade Distributions & Deliverable Weights + Letter Grade Scale */}
-      <div className="max-h-[68vh] overflow-y-auto px-6 py-5 space-y-7">
-        {/* 1. Grade Distribution & Weighting */}
-        <section aria-labelledby="meta-weights-heading" className="space-y-3.5">
+      {/* Body */}
+      <div className="max-h-[65vh] overflow-y-auto px-6 py-5 space-y-6">
+        {/* 1. Grade Distribution */}
+        <section aria-labelledby="meta-weights-heading" className="space-y-3">
           <div>
             <h3
               id="meta-weights-heading"
-              className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-300"
+              className="text-xs font-semibold uppercase tracking-wider text-foreground"
             >
               Grade Distribution &amp; Deliverable Weights
             </h3>
-            <p className="text-[11px] text-stone-500 mt-0.5">
+            <p className="text-[11px] text-muted-foreground mt-0.5">
               Configure syllabus category weights and drop-lowest rules
             </p>
           </div>
 
-          {/* Visual Summary Card */}
-          <div
-            className={`rounded-xl border p-4 transition-colors ${
-              isWeightValid
-                ? "border-white/10 bg-white/[0.025]"
-                : "border-amber-400/40 bg-amber-500/[0.06]"
-            }`}
-          >
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
                 {isWeightValid ? (
-                  <CheckCircle2 className="h-4 w-4 text-[#D6CFC2]" />
+                  <CheckCircle2 className="h-4 w-4 text-foreground" />
                 ) : (
-                  <AlertTriangle className="h-4 w-4 text-amber-300" />
+                  <AlertTriangle className="h-4 w-4 text-foreground" />
                 )}
-                <span className="text-xs font-medium text-stone-200">
+                <span className="text-xs font-medium text-foreground">
                   Total Weight Balance
                 </span>
               </div>
@@ -578,25 +474,18 @@ export function CourseMetadata({
                   <button
                     type="button"
                     onClick={handleAutoNormalizeWeights}
-                    className="rounded-lg border border-amber-300/35 bg-amber-300/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-300/25"
+                    className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
                   >
                     Auto-normalize weights
                   </button>
                 )}
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-                    isWeightValid
-                      ? "bg-white text-black"
-                      : "bg-amber-300 text-black"
-                  }`}
-                >
+                <span className="rounded-md bg-primary px-2 py-0.5 text-xs font-bold tabular-nums text-primary-foreground">
                   {totalWeight}% / 100%
                 </span>
               </div>
             </div>
 
-            {/* Segmented Bar */}
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10 flex gap-0.5 p-0.5">
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted flex gap-0.5 p-0.5">
               {categories.map((cat, idx) => {
                 const pct = Math.max(
                   0,
@@ -608,8 +497,8 @@ export function CourseMetadata({
                     key={cat.id}
                     style={{ width: `${pct}%` }}
                     title={`${cat.name}: ${cat.weight}%`}
-                    className={`h-full first:rounded-l-full last:rounded-r-full transition-all duration-300 ${
-                      SEGMENT_COLORS[idx % SEGMENT_COLORS.length]
+                    className={`h-full first:rounded-l-full last:rounded-r-full ${
+                      SEGMENT_SHADES[idx % SEGMENT_SHADES.length]
                     }`}
                   />
                 );
@@ -617,59 +506,54 @@ export function CourseMetadata({
             </div>
 
             {!isWeightValid ? (
-              <div
+              <p
                 role="status"
                 aria-live="polite"
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-200"
+                className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground"
               >
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                <span>
-                  Total weights equal {totalWeight}%. Must equal 100%.
-                </span>
-              </div>
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                Total weights equal {totalWeight}%. Must equal 100%.
+              </p>
             ) : (
               <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
                 {categories.map((cat, idx) => (
                   <span
                     key={cat.id}
-                    className="inline-flex items-center gap-1.5 text-[11px] text-stone-400"
+                    className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
                   >
                     <span
                       className={`h-2 w-2 rounded-full ${
-                        SEGMENT_COLORS[idx % SEGMENT_COLORS.length]
+                        SEGMENT_SHADES[idx % SEGMENT_SHADES.length]
                       }`}
                     />
-                    <span className="text-stone-300">{cat.name}</span>
-                    <span className="tabular-nums text-stone-500">
-                      {cat.weight}%
-                    </span>
+                    <span className="text-foreground">{cat.name}</span>
+                    <span className="tabular-nums">{cat.weight}%</span>
                   </span>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Categories Table */}
-          <div className="rounded-xl border border-white/10 bg-white/[0.015] overflow-hidden">
-            <div className="grid grid-cols-12 gap-2 border-b border-white/10 bg-white/[0.03] px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+          <div className="rounded-lg border border-border overflow-hidden">
+            <div className="grid grid-cols-12 gap-2 border-b border-border bg-muted/50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               <div className="col-span-5">Category Name</div>
               <div className="col-span-3 text-right">Weight (%)</div>
               <div className="col-span-3 text-center">Drop Lowest</div>
               <div className="col-span-1" />
             </div>
 
-            <div className="divide-y divide-white/10">
+            <div className="divide-y divide-border">
               {categories.map((cat, idx) => {
                 const dropCount = cat.dropLowest ?? 0;
                 return (
                   <div
                     key={cat.id}
-                    className="grid grid-cols-12 items-center gap-2 px-3.5 py-2.5 transition-colors hover:bg-white/[0.02]"
+                    className="grid grid-cols-12 items-center gap-2 px-3 py-2"
                   >
                     <div className="col-span-5 flex items-center gap-2">
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
-                          SEGMENT_COLORS[idx % SEGMENT_COLORS.length]
+                          SEGMENT_SHADES[idx % SEGMENT_SHADES.length]
                         }`}
                       />
                       <input
@@ -679,7 +563,7 @@ export function CourseMetadata({
                           updateCategory(cat.id, "name", e.target.value)
                         }
                         aria-label="Category name"
-                        className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-white transition-colors hover:border-white/10 focus:border-white/25 focus:bg-black outline-none"
+                        className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs font-medium text-foreground hover:border-border focus:border-ring focus:bg-background outline-none"
                       />
                     </div>
 
@@ -698,9 +582,9 @@ export function CourseMetadata({
                             )
                           }
                           aria-label={`${cat.name} weight percentage`}
-                          className="w-16 rounded-lg border border-white/10 bg-black pr-5 pl-2 py-1 text-right text-xs font-semibold tabular-nums text-white outline-none transition-colors focus:border-white/35"
+                          className="w-16 rounded-md border border-input bg-background pr-5 pl-2 py-1 text-right text-xs font-semibold tabular-nums text-foreground outline-none focus:border-ring"
                         />
-                        <span className="pointer-events-none absolute right-2 text-[11px] text-stone-500">
+                        <span className="pointer-events-none absolute right-2 text-[11px] text-muted-foreground">
                           %
                         </span>
                       </div>
@@ -708,7 +592,7 @@ export function CourseMetadata({
 
                     <div className="col-span-3 flex items-center justify-center">
                       {dropCount > 0 ? (
-                        <div className="inline-flex items-center rounded-lg border border-white/15 bg-white/[0.06] p-0.5">
+                        <div className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5">
                           <button
                             type="button"
                             onClick={() =>
@@ -719,11 +603,11 @@ export function CourseMetadata({
                               )
                             }
                             aria-label="Decrease drop lowest"
-                            className="h-5 w-5 rounded-md text-xs text-stone-300 hover:bg-white/10 hover:text-white"
+                            className="h-5 w-5 rounded text-xs text-muted-foreground hover:bg-background hover:text-foreground"
                           >
                             -
                           </button>
-                          <span className="px-1.5 text-[11px] font-semibold tabular-nums text-[#E5DEC9]">
+                          <span className="px-1.5 text-[11px] font-semibold tabular-nums text-foreground">
                             {dropCount}
                           </span>
                           <button
@@ -736,7 +620,7 @@ export function CourseMetadata({
                               )
                             }
                             aria-label="Increase drop lowest"
-                            className="h-5 w-5 rounded-md text-xs text-stone-300 hover:bg-white/10 hover:text-white"
+                            className="h-5 w-5 rounded text-xs text-muted-foreground hover:bg-background hover:text-foreground"
                           >
                             +
                           </button>
@@ -747,7 +631,7 @@ export function CourseMetadata({
                           onClick={() =>
                             updateCategory(cat.id, "dropLowest", 1)
                           }
-                          className="rounded-lg border border-white/10 bg-transparent px-2.5 py-1 text-[11px] text-stone-500 transition-colors hover:border-white/20 hover:text-stone-300"
+                          className="rounded-md border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
                         >
                           None
                         </button>
@@ -757,9 +641,14 @@ export function CourseMetadata({
                     <div className="col-span-1 flex justify-end">
                       <button
                         type="button"
-                        onClick={() => removeCategory(cat.id)}
+                        onClick={() => {
+                          setCategories((prev) =>
+                            prev.filter((c) => c.id !== cat.id)
+                          );
+                          setIsDirty(true);
+                        }}
                         aria-label={`Remove ${cat.name}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-stone-500 transition-colors hover:bg-white/10 hover:text-red-400"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -772,27 +661,38 @@ export function CourseMetadata({
 
           <button
             type="button"
-            onClick={addCategory}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.01] py-2.5 text-xs font-medium text-stone-300 transition-all hover:border-white/30 hover:bg-white/[0.04] hover:text-white"
+            onClick={() => {
+              setCategories((prev) => [
+                ...prev,
+                {
+                  id: `cat-${Date.now()}`,
+                  name: "New Category",
+                  weight: 0,
+                  dropLowest: 0,
+                },
+              ]);
+              setIsDirty(true);
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Category
           </button>
         </section>
 
-        <div className="border-t border-white/10" />
+        <div className="border-t border-border" />
 
-        {/* 2. Letter Grade Thresholds / Score Ranges */}
-        <section aria-labelledby="meta-scale-heading" className="space-y-3.5">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        {/* 2. Letter Grade Cutoffs */}
+        <section aria-labelledby="meta-scale-heading" className="space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3
                 id="meta-scale-heading"
-                className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-300"
+                className="text-xs font-semibold uppercase tracking-wider text-foreground"
               >
                 Letter Grade Thresholds &amp; Cutoffs
               </h3>
-              <p className="text-[11px] text-stone-500 mt-0.5">
+              <p className="text-[11px] text-muted-foreground mt-0.5">
                 Strictly descending score cutoffs (A &gt; A- &gt; B+)
               </p>
             </div>
@@ -800,15 +700,15 @@ export function CourseMetadata({
             <div
               role="group"
               aria-label="Grading scale presets"
-              className="inline-flex rounded-xl border border-white/10 bg-white/[0.03] p-1"
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-1"
             >
               <button
                 type="button"
                 onClick={() => applyScalePreset("standard")}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
                   scalePreset === "standard"
-                    ? "bg-white text-black font-semibold shadow-xs"
-                    : "text-stone-400 hover:text-white"
+                    ? "bg-primary text-primary-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Standard 10-Point Scale
@@ -816,10 +716,10 @@ export function CourseMetadata({
               <button
                 type="button"
                 onClick={() => applyScalePreset("curve")}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ${
                   scalePreset === "curve"
-                    ? "bg-[#D6CFC2] text-black font-semibold shadow-xs"
-                    : "text-stone-400 hover:text-white"
+                    ? "bg-primary text-primary-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <SlidersHorizontal className="h-3 w-3" />
@@ -831,10 +731,10 @@ export function CourseMetadata({
           {!isScaleSorted && scaleConflictIndex >= 0 && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-2 rounded-xl border border-red-400/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200"
+              className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-red-300 shrink-0" />
+                <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>
                   <strong>{gradeScale[scaleConflictIndex].letter}</strong> (
                   {gradeScale[scaleConflictIndex].minScore}%) must be strictly
@@ -846,32 +746,31 @@ export function CourseMetadata({
               <button
                 type="button"
                 onClick={enforceSortedScale}
-                className="shrink-0 rounded-lg border border-red-300/30 bg-red-400/20 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-400/30"
+                className="shrink-0 rounded border border-destructive/40 px-2 py-0.5 text-[11px] font-semibold hover:bg-destructive/20"
               >
                 Fix Order
               </button>
             </div>
           )}
 
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
-            {/* Horizontal Bracket Bar */}
-            <div className="relative flex h-6 w-full overflow-hidden rounded-lg border border-white/10 bg-black">
+          <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-3">
+            <div className="flex h-6 w-full overflow-hidden rounded-md border border-border bg-background">
               {gradeScale.map((t, i) => {
                 const upper = i === 0 ? 100 : gradeScale[i - 1].minScore;
-                const lower = t.minScore;
-                const span = Math.max(2, ((upper - lower) / 45) * 100);
+                const span = Math.max(2, ((upper - t.minScore) / 45) * 100);
                 const isCurrentBand =
-                  currentGrade >= lower && (i === 0 || currentGrade < upper);
+                  currentGrade >= t.minScore &&
+                  (i === 0 || currentGrade < upper);
                 return (
                   <div
                     key={t.letter}
                     style={{ width: `${span}%` }}
-                    className={`flex items-center justify-center border-r border-white/10 text-[10px] font-bold transition-colors last:border-r-0 ${
+                    className={`flex items-center justify-center border-r border-border text-[10px] font-bold last:border-r-0 ${
                       isCurrentBand
-                        ? "bg-white text-black"
+                        ? "bg-primary text-primary-foreground"
                         : i % 2 === 0
-                        ? "bg-white/[0.06] text-stone-300"
-                        : "bg-white/[0.02] text-stone-400"
+                        ? "bg-muted text-foreground"
+                        : "bg-background text-muted-foreground"
                     }`}
                     title={`${t.letter}: ≥ ${t.minScore}%`}
                   >
@@ -896,24 +795,22 @@ export function CourseMetadata({
                 return (
                   <div
                     key={cutoff.letter}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 transition-colors ${
+                    className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 ${
                       hasConflict
-                        ? "border-red-400/60 bg-red-500/10"
+                        ? "border-destructive/60 bg-destructive/10"
                         : isCurrent
-                        ? "border-white/35 bg-white/[0.08]"
-                        : "border-white/10 bg-black/50"
+                        ? "border-primary bg-muted/60"
+                        : "border-border bg-background"
                     }`}
                   >
-                    <span
-                      className={`text-xs font-bold ${
-                        isCurrent ? "text-white" : "text-stone-300"
-                      }`}
-                    >
+                    <span className="text-xs font-bold text-foreground">
                       {cutoff.letter}
                     </span>
 
                     <div className="flex items-center gap-0.5">
-                      <span className="text-[10px] text-stone-500">≥</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        ≥
+                      </span>
                       <input
                         type="number"
                         min={minAllowed}
@@ -924,9 +821,11 @@ export function CourseMetadata({
                         }
                         onBlur={() => handleCutoffBlur(idx)}
                         aria-label={`${cutoff.letter} minimum score cutoff`}
-                        className="w-11 rounded border border-white/15 bg-black px-1 py-0.5 text-right text-xs font-semibold tabular-nums text-[#E5DEC9] outline-none focus:border-white/40"
+                        className="w-11 rounded border border-input bg-card px-1 py-0.5 text-right text-xs font-semibold tabular-nums text-foreground outline-none focus:border-ring"
                       />
-                      <span className="text-[10px] text-stone-500">%</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        %
+                      </span>
                     </div>
                   </div>
                 );
@@ -936,7 +835,7 @@ export function CourseMetadata({
         </section>
 
         {/* Syllabus Re-extract */}
-        <div className="pt-1">
+        <div>
           <input
             ref={fileInputRef}
             type="file"
@@ -951,53 +850,47 @@ export function CourseMetadata({
             type="button"
             disabled={isSyncingPdf}
             onClick={() => fileInputRef.current?.click()}
-            className="group flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-4 py-2.5 text-xs font-medium text-stone-300 transition-all hover:border-white/25 hover:bg-white/[0.06] hover:text-white disabled:opacity-60"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
           >
             {isSyncingPdf ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#D6CFC2]" />
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <span className="inline-flex items-center rounded border border-white/15 bg-black px-1.5 py-0.5 text-[10px] font-bold text-[#D6CFC2]">
-                <FileText className="mr-1 h-3 w-3" />
-                PDF
-              </span>
+              <FileText className="h-3.5 w-3.5" />
             )}
             <span>
               {isSyncingPdf
                 ? "Re-extracting syllabus weights & cutoffs..."
-                : "Sync / Re-extract Weights from Syllabus"}
+                : "Sync / Re-extract Weights from Syllabus (PDF)"}
             </span>
-            <Sparkles className="h-3.5 w-3.5 text-stone-500 group-hover:text-[#D6CFC2]" />
           </button>
           {pdfSyncMessage && (
-            <p className="mt-1.5 text-center text-[11px] text-[#D6CFC2]">
+            <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
               {pdfSyncMessage}
             </p>
           )}
         </div>
       </div>
 
-      {/* Footer Persistence Bar */}
-      <div className="border-t border-white/10 bg-[#050506] px-6 py-4">
+      {/* Footer */}
+      <div className="border-t border-border bg-muted/30 px-6 py-3.5">
         {saveError && (
-          <p className="mb-2 text-xs text-red-300 flex items-center gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+          <p className="mb-2 text-xs text-destructive flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             {saveError}
           </p>
         )}
 
         <div className="flex items-center justify-between gap-3">
-          <div className="text-[11px] text-stone-400">
+          <div className="text-[11px] text-muted-foreground">
             {saveStatus === "saving" ? (
-              <span className="inline-flex items-center gap-1.5 text-stone-300">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D6CFC2]" />
+              <span className="inline-flex items-center gap-1.5 text-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Saving metadata...
               </span>
             ) : isDirty ? (
-              <span className="text-amber-200/90">
-                Unsaved metadata changes
-              </span>
+              <span>Unsaved metadata changes</span>
             ) : saveStatus === "saved" ? (
-              <span className="text-[#D6CFC2]">
+              <span>
                 Metadata synced to /api/courses/{course.courseId || "101"}
               </span>
             ) : (
@@ -1010,7 +903,7 @@ export function CourseMetadata({
               <DialogPrimitive.Close asChild>
                 <button
                   type="button"
-                  className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-stone-300 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white"
+                  className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
                 >
                   Done
                 </button>
@@ -1020,8 +913,8 @@ export function CourseMetadata({
             <button
               type="button"
               disabled={saveStatus === "saving" || !isScaleSorted}
-              onClick={() => void persistMetadataChanges()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black transition-all hover:bg-[#E5DEC9] active:scale-[0.99] disabled:opacity-50"
+              onClick={() => void persist()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saveStatus === "saving" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1038,7 +931,7 @@ export function CourseMetadata({
 
   if (mode === "inline") {
     return (
-      <div className="overflow-hidden rounded-2xl border border-white/10 shadow-2xl">
+      <div className="overflow-hidden rounded-xl border border-border shadow-sm">
         {metadataBody}
       </div>
     );
@@ -1047,16 +940,17 @@ export function CourseMetadata({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
         <DialogPrimitive.Content
           aria-label={`${title} Course Metadata and Grading Settings`}
-          className="fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-white/15 bg-[#070708] shadow-[0_0_60px_rgba(0,0,0,0.9)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95"
+          className="fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-border bg-card shadow-xl outline-none"
         >
           <DialogPrimitive.Title className="sr-only">
             {title} Metadata &amp; Grading Policy
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            Configure course instructor details, syllabus grade distributions, and letter grade cutoffs.
+            Configure course instructor details, syllabus grade distributions,
+            and letter grade cutoffs.
           </DialogPrimitive.Description>
           {metadataBody}
         </DialogPrimitive.Content>
@@ -1066,4 +960,3 @@ export function CourseMetadata({
 }
 
 export default CourseMetadata;
-

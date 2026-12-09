@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import type { CourseWithDetails } from '@/actions/courses';
 
@@ -173,7 +174,7 @@ export async function POST(req: Request) {
       instructorEmail: null,
       officeHours,
       syllabusUrl: file.name,
-      rawExtractedJson: parsedData as any,
+      rawExtractedJson: parsedData as unknown as Prisma.JsonValue,
       userId: 'user-default',
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -203,7 +204,7 @@ export async function POST(req: Request) {
             instructor,
             officeHours,
             syllabusUrl: file.name,
-            rawExtractedJson: parsedData as any,
+            rawExtractedJson: parsedData as unknown as Prisma.InputJsonValue,
           },
         });
 

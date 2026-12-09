@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   Trash2,
   Mail,
@@ -9,17 +9,19 @@ import {
   SlidersHorizontal,
   Calendar,
   MapPin,
-  ArrowUpRight,
 } from "lucide-react";
-import CourseDetailsDrawer, {
-  CourseDetailPayload,
-  CourseMetadataExtras,
-  ExamMilestone,
+import CourseDetailsDrawer from "./CourseDetailsDrawer";
+import CourseMetadata from "./CourseMetadata";
+import {
+  type CourseDetailPayload,
+  type CourseMetadataExtras,
+  type ExamMilestone,
+  type FullCourseData,
   DEFAULT_CATEGORIES,
   DEFAULT_EXAM_MILESTONES,
   STANDARD_10_POINT_SCALE,
-} from "./CourseDetailsDrawer";
-import CourseMetadata from "./CourseMetadata";
+  computeLetterGrade,
+} from "@/lib/course-types";
 
 export interface CourseInfoCardProps
   extends Partial<CourseDetailPayload>,
@@ -31,7 +33,7 @@ export interface CourseInfoCardProps
   courseProfessor?: string;
   courseProfessorEmail?: string;
   onDeleteCourse?: () => void;
-  onUpdateCourse?: (updated: CourseDetailPayload & CourseMetadataExtras) => void;
+  onUpdateCourse?: (updated: FullCourseData) => void;
   onAddToStudyPlan?: (exam: ExamMilestone, course: CourseDetailPayload) => void;
   defaultDrawerOpen?: boolean;
 }
@@ -60,81 +62,29 @@ export default function CourseInfoCard({
   const [isDrawerOpen, setIsDrawerOpen] = useState(defaultDrawerOpen);
   const [isMetadataOpen, setIsMetadataOpen] = useState(false);
 
-  const resolvedCourseId = String(courseId ?? id ?? "course-101");
-  const resolvedTitle = title || courseName || "Computer Architecture";
-  const resolvedGrade = currentGrade ?? courseGrade ?? 94;
-  const resolvedCredits = credits ?? courseCredits ?? 4;
-  const resolvedProfessor = professor || courseProfessor || "Dr. Elena Vance";
-  const resolvedEmail =
-    professorEmail || courseProfessorEmail || "evance@university.edu";
+  const initialCourse: FullCourseData = {
+    courseId: String(courseId ?? id ?? "course-101"),
+    title: title || courseName || "Computer Architecture",
+    currentGrade: currentGrade ?? courseGrade ?? 94,
+    credits: credits ?? courseCredits ?? 4,
+    professor: professor || courseProfessor || "Dr. Elena Vance",
+    professorEmail:
+      professorEmail || courseProfessorEmail || "evance@university.edu",
+    categories: categories?.length ? categories : DEFAULT_CATEGORIES,
+    gradeScale: gradeScale?.length ? gradeScale : STANDARD_10_POINT_SCALE,
+    exams: exams?.length ? exams : DEFAULT_EXAM_MILESTONES,
+  };
 
-  const [localCourse, setLocalCourse] = useState<
-    CourseDetailPayload & CourseMetadataExtras
-  >({
-    courseId: resolvedCourseId,
-    title: resolvedTitle,
-    currentGrade: resolvedGrade,
-    credits: resolvedCredits,
-    professor: resolvedProfessor,
-    professorEmail: resolvedEmail,
-    categories:
-      categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES,
-    gradeScale:
-      gradeScale && gradeScale.length > 0
-        ? gradeScale
-        : STANDARD_10_POINT_SCALE,
-    exams: exams ?? DEFAULT_EXAM_MILESTONES,
-  });
+  const [edits, setEdits] = useState<FullCourseData | null>(null);
+  const localCourse = edits ?? initialCourse;
 
-  useEffect(() => {
-    setLocalCourse((prev) => ({
-      ...prev,
-      courseId: resolvedCourseId,
-      title: title || courseName || prev.title,
-      currentGrade: currentGrade ?? courseGrade ?? prev.currentGrade,
-      credits: credits ?? courseCredits ?? prev.credits,
-      professor: professor || courseProfessor || prev.professor,
-      professorEmail:
-        professorEmail || courseProfessorEmail || prev.professorEmail,
-      categories:
-        categories && categories.length > 0 ? categories : prev.categories,
-      gradeScale:
-        gradeScale && gradeScale.length > 0 ? gradeScale : prev.gradeScale,
-      exams: exams ?? prev.exams,
-    }));
-  }, [
-    resolvedCourseId,
-    title,
-    courseName,
-    currentGrade,
-    courseGrade,
-    credits,
-    courseCredits,
-    professor,
-    courseProfessor,
-    professorEmail,
-    courseProfessorEmail,
-    categories,
-    gradeScale,
-    exams,
-  ]);
-
-  const handleSave = (updated: CourseDetailPayload & CourseMetadataExtras) => {
-    setLocalCourse(updated);
+  const handleSave = (updated: FullCourseData) => {
+    setEdits(updated);
     onUpdateCourse?.(updated);
   };
 
-  const letterGrade = (() => {
-    const sorted = [...localCourse.gradeScale].sort(
-      (a, b) => b.minScore - a.minScore
-    );
-    const standing = localCourse.currentGrade ?? 94;
-    for (const cutoff of sorted) {
-      if (standing >= cutoff.minScore) return cutoff.letter;
-    }
-    return "F";
-  })();
-
+  const standing = localCourse.currentGrade ?? 94;
+  const letterGrade = computeLetterGrade(localCourse.gradeScale, standing);
   const upcomingExams = [...localCourse.exams]
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 2);
@@ -151,53 +101,50 @@ export default function CourseInfoCard({
             setIsDrawerOpen(true);
           }
         }}
-        className="group relative mx-auto mb-5 w-full cursor-pointer rounded-2xl border border-white/10 bg-[#070708] p-6 sm:p-7 text-white shadow-xl transition-all duration-200 hover:border-white/25 hover:shadow-2xl focus-visible:ring-2 focus-visible:ring-white/40 outline-none"
+        className="group mx-auto mb-4 w-full cursor-pointer rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xs hover:border-foreground/30 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {/* Top Row: Course Title, Metadata & Standing */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2 pr-8">
+          <div className="space-y-2 pr-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#D6CFC2]">
+              <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
                 {localCourse.credits ?? 4} Credits
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 text-[10px] font-medium text-stone-400">
+              <span className="rounded-md border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground">
                 ID: {localCourse.courseId}
               </span>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white group-hover:text-[#F5F2EB] transition-colors flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               {localCourse.title}
-              <ArrowUpRight className="h-5 w-5 text-stone-500 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
             </h2>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-400">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <User className="h-3.5 w-3.5 text-stone-500" />
+                <User className="h-3.5 w-3.5" />
                 {localCourse.professor || "TBA"}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 text-stone-500" />
+                <Mail className="h-3.5 w-3.5" />
                 {localCourse.professorEmail || "No email"}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <BookOpen className="h-3.5 w-3.5 text-stone-500" />
+                <BookOpen className="h-3.5 w-3.5" />
                 {localCourse.categories.length} Weighted Categories
               </span>
             </div>
           </div>
 
-          {/* Right Grade Display & Remove Course Button */}
           <div className="flex items-center justify-between sm:justify-end gap-4">
             <div className="text-left sm:text-right">
               <div className="flex items-baseline gap-2 sm:justify-end">
-                <span className="text-4xl font-black tracking-tight tabular-nums text-white">
-                  {localCourse.currentGrade ?? 94}%
+                <span className="text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                  {standing}%
                 </span>
-                <span className="rounded-lg border border-white/15 bg-white px-2 py-0.5 text-sm font-bold text-black">
+                <span className="rounded-md border border-border bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
                   {letterGrade}
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] text-stone-400">
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Current Standing
               </p>
             </div>
@@ -210,7 +157,7 @@ export default function CourseInfoCard({
                   onDeleteCourse();
                 }}
                 aria-label={`Delete ${localCourse.title}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-stone-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-destructive hover:border-destructive/40"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -218,24 +165,23 @@ export default function CourseInfoCard({
           </div>
         </div>
 
-        {/* Bottom Preview Bar: Upcoming Exam Milestones + Separate Triggers for Metadata vs Drawer */}
-        <div className="mt-5 flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-3 border-t border-border pt-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             {upcomingExams.length > 0 ? (
               upcomingExams.map((exam) => (
                 <div
                   key={exam.id}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-stone-300"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground"
                 >
-                  <Calendar className="h-3 w-3 text-[#D6CFC2]" />
-                  <span className="font-medium text-white truncate max-w-[160px]">
+                  <Calendar className="h-3 w-3 shrink-0" />
+                  <span className="font-medium text-foreground truncate max-w-[160px]">
                     {exam.name}
                   </span>
                   {exam.location && (
                     <>
-                      <span className="text-stone-500">·</span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-stone-400">
-                        <MapPin className="h-3 w-3 text-stone-500" />
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1 text-[11px]">
+                        <MapPin className="h-3 w-3" />
                         {exam.location}
                       </span>
                     </>
@@ -243,13 +189,12 @@ export default function CourseInfoCard({
                 </div>
               ))
             ) : (
-              <span className="text-xs text-stone-500">
+              <span className="text-xs text-muted-foreground">
                 No upcoming exams or projects scheduled
               </span>
             )}
           </div>
 
-          {/* Separate Action Buttons: Course Metadata vs Upcoming Exams & Projects Drawer */}
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
               type="button"
@@ -257,7 +202,7 @@ export default function CourseInfoCard({
                 e.stopPropagation();
                 setIsMetadataOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-[#E5DEC9] transition-all hover:border-white/30 hover:bg-white/10 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Metadata &amp; Weights
@@ -269,7 +214,7 @@ export default function CourseInfoCard({
                 e.stopPropagation();
                 setIsDrawerOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white px-4 py-1.5 text-xs font-bold text-black transition-all hover:bg-[#E5DEC9]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
             >
               <Calendar className="h-3.5 w-3.5" />
               Exams &amp; Projects
@@ -278,7 +223,6 @@ export default function CourseInfoCard({
         </div>
       </div>
 
-      {/* Separate CourseMetadata Modal (Grade Distribution, Deliverable Weights, Cutoffs) */}
       <CourseMetadata
         open={isMetadataOpen}
         onOpenChange={setIsMetadataOpen}
@@ -286,7 +230,6 @@ export default function CourseInfoCard({
         onSave={handleSave}
       />
 
-      {/* Slide-Over CourseDetailsDrawer (Upcoming Exams & Projects Only) */}
       <CourseDetailsDrawer
         open={isDrawerOpen}
         onOpenChange={setIsDrawerOpen}
